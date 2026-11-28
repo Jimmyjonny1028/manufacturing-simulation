@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { duration, phaseAt, phases } from "./plan"
+import { bands, duration, phases, surveyOperation, upperStart } from "./plan"
 import { createSurveyScene, isRfView, type SurveyView } from "./scene"
 import "./field-survey.css"
 
@@ -9,11 +9,14 @@ const timeLabel = (seconds: number) =>
   String(Math.floor(seconds % 60)).padStart(2, "0")
 
 const ambientStart = phases.find((phase) => phase.id === "ambient")!.start
+const linkedStart = () =>
+  window.location.hash === "#upper-band" ? upperStart : ambientStart
 function linkedView(): SurveyView {
   switch (window.location.hash) {
     case "#receiver":
       return "rf"
     case "#antenna-feed":
+    case "#upper-band":
       return "feed"
     case "#rf-input":
       return "input"
@@ -28,7 +31,7 @@ export function FieldSurveyViewer() {
   const cableLabel = useRef<HTMLSpanElement>(null)
   const inputLabel = useRef<HTMLButtonElement>(null)
   const [view, setView] = useState<SurveyView>(linkedView)
-  const [time, setTime] = useState(isRfView(view) ? ambientStart : 0)
+  const [time, setTime] = useState(() => (isRfView(view) ? linkedStart() : 0))
   const [playing, setPlaying] = useState(
     () =>
       !isRfView(view) &&
@@ -37,11 +40,9 @@ export function FieldSurveyViewer() {
   const playback = useRef({ time, playing, speed: 1, view })
   const [speed, setSpeed] = useState(1)
   const [sceneError, setSceneError] = useState(false)
-  const phase = phaseAt(time)
-  const scanning =
-    phase.id === "ambient" || phase.id === "hold" || phase.id === "step"
-  const phaseEnd = phases[phases.indexOf(phase) + 1]?.start ?? duration
-  const vertical = (time - phase.start) / (phaseEnd - phase.start) >= 0.5
+  const { phase, mode, band, vertical } = surveyOperation(time)
+  const scanning = !!mode
+  const inspectable = scanning || phase.id === "connect" || phase.id === "swap"
 
   useEffect(() => {
     if (
@@ -97,7 +98,7 @@ export function FieldSurveyViewer() {
     setTime(next)
   }
   const inspectRf = (next: SurveyView) => {
-    if (!scanning) seek(ambientStart)
+    if (!inspectable) seek(ambientStart)
     playback.current.playing = false
     setPlaying(false)
     playback.current.view = next
@@ -108,11 +109,11 @@ export function FieldSurveyViewer() {
       const next = linkedView()
       if (!isRfView(next)) return
       Object.assign(playback.current, {
-        time: ambientStart,
+        time: linkedStart(),
         playing: false,
         view: next,
       })
-      setTime(ambientStart)
+      setTime(linkedStart())
       setPlaying(false)
       setView(next)
     }
@@ -137,7 +138,7 @@ export function FieldSurveyViewer() {
     playback.current.speed = next
     setSpeed(next)
   }
-  const inspecting = isRfView(view) && (scanning || phase.id === "connect")
+  const inspecting = isRfView(view) && inspectable
   const routeView = inspecting
     ? "rf"
     : isRfView(view) || (view === "bench" && !scanning)
@@ -223,7 +224,7 @@ export function FieldSurveyViewer() {
               onClick={() => inspectRf("feed")}
               aria-label="Inspect antenna feed connector"
             >
-              TBMA1B antenna
+              {band.antenna} antenna
             </button>
             <span hidden ref={cableLabel} className="fs-callout fs-coax">
               50 Ω coax
@@ -239,7 +240,13 @@ export function FieldSurveyViewer() {
             </button>
             <div className="fs-location">
               <span className="fs-pin" aria-hidden="true" />
-              {time >= 94 ? "2325 Third Street" : phase.location}
+              {time >= duration - 1 ? "2325 Third Street" : phase.location}
+              {scanning && (
+                <span>
+                  {" "}
+                  · {band.antenna} · {band.range}
+                </span>
+              )}
             </div>
           </div>
           <div className="fs-transport">
@@ -301,9 +308,10 @@ export function FieldSurveyViewer() {
             <dl>
               <dt>Receive and save</dt>
               <dd>
-                Tekbox TBMA1B, ¼″ tripod mount, 50 Ω N-male to SMA-male coax,
-                tinySA Ultra+ ZS407 and microSD card. Use Ultra mode for the
-                upper part of the sweep.
+                Tekbox TBMA1B for 30 MHz–3 GHz and AURSINC ZA-048 for 2.5–5 GHz.
+                Use a ¼″ tripod mount, a 50 Ω N-male to SMA-male cable and an
+                N-female to SMA-male adapter rated through 5 GHz for the ZA-048.
+                Save traces on the tinySA Ultra+ ZS407 microSD.
               </dd>
               <dt>Power and exercise the motor</dt>
               <dd>
@@ -321,6 +329,14 @@ export function FieldSurveyViewer() {
               <dd>
                 Use the short SMA jumper between CAL and RF for the analyzer
                 self-test and level check. Stow it for the antenna sweeps.
+              </dd>
+              <dt>Motor-operation test range</dt>
+              <dd>
+                The 5 GHz plan assumes the 750 MHz system PLL and 768 MHz USB
+                PLL. BOOTSEL updates use a 1.2 GHz PLL and call for 6 GHz if
+                included. Formal SDoC measurements also need a validated site
+                and at least 1 MHz receiver bandwidth above 1 GHz. The tinySA
+                reaches 850 kHz.
               </dd>
             </dl>
           </details>
@@ -363,17 +379,21 @@ export function FieldSurveyViewer() {
               <span aria-hidden="true" className="fs-signal">
                 ▂▅▇
               </span>
-              30 MHz–3 GHz pre-scan
+              {scanning
+                ? band.range + " · " + band.antenna
+                : "30 MHz–5 GHz motor survey"}
             </div>
             <p>
-              {time >= 94
+              {time >= duration - 1
                 ? "The equipment is back at HQ. Replay the trip or choose a field phase to inspect the setup."
                 : phase.detail}
             </p>
             {inspecting && (
               <p className="fs-patch-note">
                 {view === "feed"
-                  ? "The silver N-male collar threads onto the antenna’s N-female feed. The blue jacket leaves behind the balun."
+                  ? band === bands.upper
+                    ? "The ZA-048 points its narrow end at the motor. The adapter joins the antenna’s SMA feed to the N-male cable and the line runs back along the panel."
+                    : "The silver N-male collar threads onto the antenna’s N-female feed. The blue jacket leaves behind the balun."
                   : view === "input"
                     ? "The gold SMA-male plug mates with the lower RF input. The upper CAL jack stays open during the survey."
                     : "Follow the blue coax from the antenna feed to the analyzer on the cart. Select either endpoint to inspect its plug."}
@@ -381,16 +401,10 @@ export function FieldSurveyViewer() {
             )}
             {scanning && (
               <div className="fs-readout">
-                <span>Antenna</span>
-                <b>{vertical ? "Vertical" : "Horizontal"}</b>
+                <span>Polarization</span>
+                <b>{vertical >= 0.5 ? "Vertical" : "Horizontal"}</b>
                 <span>Motor</span>
-                <b>
-                  {phase.id === "ambient"
-                    ? "Unpowered"
-                    : phase.id === "hold"
-                      ? "Holding"
-                      : "Stepping"}
-                </b>
+                <b>{mode === "Ambient" ? "Unpowered" : mode}</b>
               </div>
             )}
           </section>

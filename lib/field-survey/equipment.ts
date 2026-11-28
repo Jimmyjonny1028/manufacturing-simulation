@@ -19,12 +19,14 @@ import {
   BLACK_PLASTIC_MATERIAL,
   STEEL_MATERIAL,
 } from "lib/scene/shared-materials"
-import { Group, Object3D, Vector3 } from "three"
+import { Group, Object3D, Quaternion, Vector3 } from "three"
 import {
   createAntennaFeed,
   createCalibrationJumper,
+  createLogPeriodicAntenna,
   createStowedCoax,
 } from "./rf-equipment"
+import { clamp, ease } from "./plan"
 import { box, paint, rod, sign } from "./shapes"
 
 const graphite = paint(0x343c3d)
@@ -257,7 +259,7 @@ export function createMotorTable() {
   )
   return {
     group,
-    update(open: number, on: boolean, spinning: boolean, time: number) {
+    update(open: number, on: boolean, spinning: boolean, phaseTime: number) {
       legs.scale.y = Math.max(0.015, open)
       surface.scale.x = 0.79 + 0.21 * open
       lid.rotation.x = 1.53 - 1.88 * open
@@ -268,7 +270,7 @@ export function createMotorTable() {
             ? STATUS_LED_COLORS.running
             : STATUS_LED_COLORS.idle,
       )
-      motor.rotor.rotation.y = spinning ? (time - 51) * 13 : 0
+      motor.rotor.rotation.y = spinning ? phaseTime * 13 : 0
       laptopTitle.visible = open > 0.95
       for (const [i, label] of modes.entries())
         label.visible = open > 0.95 && i === (!on ? 0 : spinning ? 2 : 1)
@@ -299,9 +301,11 @@ export function createSurveyAntenna() {
     group.add(joint)
     legs.push(leg)
   }
-  // Rotate the two cones about the line of sight to the motor (+X).
+  // Roll the mounted antenna about the line of sight to the motor (+X).
+  const head = new Group()
+  head.position.y = 1.18
+  mast.add(head)
   const antenna = new Group()
-  antenna.position.y = 1.18
   for (const side of [-1, 1]) {
     const rimPoints: Vec3Tuple[] = []
     for (let i = 0; i < 8; i++) {
@@ -318,20 +322,54 @@ export function createSurveyAntenna() {
       rod(antenna, metal, rimPoints[j], rimPoints[(j + 1) % 8], 0.0023)
   }
   rod(antenna, BLACK_PLASTIC_MATERIAL, [0, 0, -0.035], [0, 0, 0.035], 0.017)
-  mast.add(antenna)
-  const feed = createAntennaFeed(antenna)
+  const lowerFeed = createAntennaFeed(antenna)
+  const upper = createLogPeriodicAntenna()
+  const feed = new Object3D()
+  head.add(antenna, upper.group, feed)
+  const tray = new Vector3()
+  const trayRotation = new Quaternion()
+  const mounted = new Quaternion()
   const coil = createStowedCoax()
   coil.position.set(0, 0.55, 0.097)
   group.add(coil)
   return {
     group,
     feed,
-    update(open: number, vertical: number, paidOut: number) {
+    update(
+      open: number,
+      vertical: number,
+      paidOut: number,
+      swap: number,
+      trayWorld: Vector3,
+      cartRotation: Quaternion,
+    ) {
       coil.visible = paidOut < 1
       const remaining = Math.min(1, (1 - paidOut) * 2.4)
       coil.scale.set(remaining, 1 - paidOut, remaining)
       for (const leg of legs) leg.rotation.x = -0.07 - 0.46 * open
-      antenna.rotation.x = (-vertical * Math.PI) / 2
+      head.rotation.x = (-vertical * Math.PI) / 2
+      head.worldToLocal(tray.copy(trayWorld))
+      head.getWorldQuaternion(trayRotation).invert().multiply(cartRotation)
+
+      // Bring the spare from the cart, then return the biconical to its case.
+      const upperTravel = ease(swap / 0.56)
+      const lowerTravel = ease((swap - 0.44) / 0.56)
+      upper.group.position.copy(tray).multiplyScalar(1 - upperTravel)
+      upper.group.position.y += 0.34 * Math.sin(Math.PI * upperTravel)
+      upper.group.quaternion.copy(trayRotation).slerp(mounted, upperTravel)
+      antenna.visible = lowerTravel < 1
+      antenna.position.copy(tray).multiplyScalar(lowerTravel)
+      antenna.position.z -= 0.19 * Math.sin(Math.PI * lowerTravel)
+      antenna.quaternion.copy(mounted).slerp(trayRotation, lowerTravel)
+
+      // Only the antenna end is unplugged. Leave the SMA on the cart seated.
+      const change = clamp((swap - 0.25) / 0.5)
+      const lift = Math.sin(Math.PI * change)
+      feed.position
+        .copy(lowerFeed.position)
+        .lerp(upper.feed.position, ease(change))
+      feed.position.x -= 0.16 * lift
+      feed.position.y += 0.07 * lift
     },
   }
 }

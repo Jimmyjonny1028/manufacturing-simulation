@@ -8,6 +8,7 @@ import {
   HemisphereLight,
   PCFShadowMap,
   PerspectiveCamera,
+  Quaternion,
   Scene,
   Vector3,
   WebGLRenderer,
@@ -20,7 +21,14 @@ import {
   createTapeHousing,
 } from "./equipment"
 import { createNeighborhood } from "./neighborhood"
-import { antennaSite, cartSite, motorSite, route, sampleSurvey } from "./plan"
+import {
+  antennaSite,
+  cartSite,
+  motorSite,
+  returnStart,
+  route,
+  sampleSurvey,
+} from "./plan"
 import { box, paint, rod, sign } from "./shapes"
 import { createSurveyCoax, createSurveyReceiver } from "./rf-equipment"
 
@@ -149,6 +157,9 @@ export function createSurveyScene(host: HTMLDivElement, labels: Labels) {
 
   const tableLoad = new Vector3(0, 0.86, 0.065)
   const tripodLoad = new Vector3(0.182, 0.31, -0.36)
+  const spareOnTray = new Vector3(-0.14, 0.41, 0.056)
+  const trayWorld = new Vector3()
+  const cartRotation = new Quaternion()
   const tableAt = motorSite.clone().setY(0.79)
 
   const projected = new Vector3()
@@ -184,36 +195,37 @@ export function createSurveyScene(host: HTMLDivElement, labels: Labels) {
     for (const wheel of cart.wheels)
       wheel.rotation.x =
         Math.max(0, Math.min(18, time - 5)) * 17 +
-        Math.max(0, Math.min(17, time - 77)) * 17
+        Math.max(0, Math.min(17, time - returnStart - 2)) * 17
     const packedTable = cart.group.localToWorld(tableLoad.clone())
     const packedTripod = cart.group.localToWorld(tripodLoad.clone())
     const lift = (progress: number) => Math.sin(progress * Math.PI)
     table.group.position.copy(packedTable).lerp(tableAt, s.tableTravel)
     table.group.position.y += 0.24 * lift(s.tableTravel)
     table.group.rotation.y = s.cartYaw * (1 - s.tableTravel)
-    table.update(s.tableOpen, s.motorOn, s.spinning, time)
+    table.update(s.tableOpen, s.motorOn, s.spinning, time - s.phase.start)
 
     tripod.group.position.copy(packedTripod).lerp(antennaSite, s.antennaTravel)
     tripod.group.position.y += 0.65 * lift(s.antennaTravel)
     tripod.group.rotation.set(0, s.cartYaw * (1 - s.antennaTravel), 0)
     tripod.group.rotateX((1 - s.antennaOpen) * 1.48)
     tripod.group.scale.setScalar(0.7 + 0.3 * s.antennaOpen)
-    tripod.update(s.antennaOpen, s.vertical, s.coaxPaidOut)
-    const rfAvailable = s.phase.id === "connect" || s.scanning
+    tripod.update(
+      s.antennaOpen,
+      s.vertical,
+      s.coaxPaidOut,
+      s.swapProgress,
+      cart.group.localToWorld(trayWorld.copy(spareOnTray)),
+      cart.group.getWorldQuaternion(cartRotation),
+    )
+    const rfAvailable =
+      s.phase.id === "connect" || s.phase.id === "swap" || s.scanning
     const rfView =
       rfAvailable && isRfView(view)
         ? view
         : view === "follow" && s.phase.id === "connect"
           ? "rf"
           : null
-    const receiverMode = s.scanning
-      ? s.phase.id === "ambient"
-        ? "Ambient"
-        : s.spinning
-          ? "Stepping"
-          : "Holding"
-      : "Setup"
-    receiver.update(receiverMode, s.vertical >= 0.5)
+    receiver.update(s.mode ?? "Setup", s.vertical >= 0.5, s.band.range)
     coax.update(
       s.coaxPaidOut,
       rfView !== "feed" && rfView !== "input" && view !== "bench",
@@ -266,7 +278,7 @@ export function createSurveyScene(host: HTMLDivElement, labels: Labels) {
       view === "input" && view !== previousView ? 1 : dt,
     )
     const isBench = view === "bench" && s.scanning
-    const field = s.inField && time >= 24.2 && time < 73.8
+    const field = s.inField && time >= 24.2 && time < returnStart - 1.2
     const framing = rfView ?? (isBench ? "bench" : field ? "field" : "cart")
     const feed = tripod.feed.getWorldPosition(new Vector3())
     const input = receiver.rfInput.getWorldPosition(new Vector3())

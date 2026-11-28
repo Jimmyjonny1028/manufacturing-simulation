@@ -2,12 +2,14 @@ import { createStandardMaterial } from "lib/scene/primitives"
 import {
   CanvasTexture,
   CatmullRomCurve3,
+  ExtrudeGeometry,
   Group,
   Mesh,
   MeshBasicMaterial,
   Object3D,
   PlaneGeometry,
   SRGBColorSpace,
+  Shape,
   TubeGeometry,
   Vector3,
 } from "three"
@@ -78,6 +80,50 @@ export function createAntennaFeed(antenna: Group) {
   return socket
 }
 
+// The printed ZA-048 points along +X, with its right-angle SMA at the narrow tip.
+export function createLogPeriodicAntenna() {
+  const group = new Group()
+  const profile = new Shape()
+  profile.moveTo(-0.115, -0.122)
+  profile.lineTo(-0.105, -0.135)
+  profile.lineTo(-0.067, -0.135)
+  profile.lineTo(0.115, -0.012)
+  profile.lineTo(0.115, 0.012)
+  profile.lineTo(-0.067, 0.135)
+  profile.lineTo(-0.105, 0.135)
+  profile.lineTo(-0.115, 0.122)
+  profile.closePath()
+  const board = new Mesh(
+    new ExtrudeGeometry(profile, { depth: 0.002, bevelEnabled: false }),
+    paint(0x35383a),
+  )
+  board.rotation.x = -Math.PI / 2
+  group.add(board)
+  const traces = paint(0x1c2021)
+  box(group, traces, [0.211, 0.0005, 0.003], [0, 0.0023, 0])
+  let x = -0.087
+  let length = 0.212
+  for (let i = 0; i < 13; i++) {
+    box(group, traces, [length * 0.035, 0.0005, length], [x, 0.0024, 0])
+    x += length * 0.155
+    length *= 0.85
+  }
+  sign(group, "ZA-048", 0.052, 0.012, [-0.078, 0.003, 0.095]).rotation.x =
+    -Math.PI / 2
+  const adapter = new Group()
+  adapter.position.set(0.11, 0.016, 0)
+  group.add(adapter)
+  box(adapter, brass, [0.009, 0.016, 0.008], [-0.003, -0.006, 0])
+  connector(adapter, brass, 0, -0.012, 0.0035)
+  connector(adapter, brass, -0.012, -0.021, 0.006, 6)
+  connector(adapter, nickel, -0.021, -0.034, 0.008, 6)
+  connector(adapter, nickel, -0.034, -0.042, 0.008)
+  const feed = new Object3D()
+  feed.position.copy(adapter.position).x -= 0.042
+  group.add(feed)
+  return { group, feed }
+}
+
 function screenDisplay() {
   const canvas = document.createElement("canvas")
   canvas.width = 640
@@ -90,8 +136,8 @@ function screenDisplay() {
     new MeshBasicMaterial({ map: texture }),
   )
   let last = ""
-  function update(mode: string, vertical: boolean) {
-    const key = mode + (vertical ? "V" : "H")
+  function update(mode: string, vertical: boolean, range: string) {
+    const key = mode + (vertical ? "V" : "H") + range
     if (key === last) return
     last = key
     ctx.fillStyle = "#11252b"
@@ -103,7 +149,7 @@ function screenDisplay() {
     ctx.font = "bold 48px sans-serif"
     ctx.fillText(mode, 23, 149)
     ctx.font = "34px sans-serif"
-    ctx.fillText("30 MHz  –  3 GHz", 23, 214)
+    ctx.fillText(range, 23, 214)
     ctx.strokeStyle = "#446269"
     ctx.beginPath()
     ctx.moveTo(23, 248)
@@ -165,8 +211,9 @@ export function surveyCoaxPath(nExit: Vector3, smaExit: Vector3) {
     [
       nExit.clone(),
       nExit.clone().add(new Vector3(-0.083, 0, 0)),
-      waypoint(-0.2, nExit.y - 0.095, 0.02),
-      waypoint(-0.25, 0.36, 0.1),
+      waypoint(-0.18, nExit.y, 0),
+      waypoint(-0.26, nExit.y - 0.095, 0.02),
+      waypoint(-0.29, 0.36, 0.1),
       waypoint(-0.31, 0.081, 0.14),
       waypoint(-0.39, 0.032, 0.2),
       waypoint(-0.48, 0.029, 0.28),

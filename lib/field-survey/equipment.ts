@@ -11,12 +11,20 @@ import {
 } from "lib/models/nema17-motor"
 import { createQcCradle, QC_CRADLE } from "lib/models/qc-cradle"
 import { createQcLaptop } from "lib/models/qc-laptop"
-import { type Vec3Tuple } from "lib/scene/primitives"
+import { createUsbCPlug, createJstPlug, type CablePlug } from "lib/models/plugs"
+import { createFlexCable, updateFlexCable } from "lib/models/flex-cable"
+import type { Vec3Tuple } from "lib/scene/primitives"
+import { createCoiledUsbCable } from "lib/models/coiled-usb-cable"
 import {
   BLACK_PLASTIC_MATERIAL,
   STEEL_MATERIAL,
 } from "lib/scene/shared-materials"
-import { CatmullRomCurve3, Group, Mesh, TubeGeometry, Vector3 } from "three"
+import { Group, Object3D, Vector3 } from "three"
+import {
+  createAntennaFeed,
+  createCalibrationJumper,
+  createStowedCoax,
+} from "./rf-equipment"
 import { box, paint, rod, sign } from "./shapes"
 
 const graphite = paint(0x343c3d)
@@ -24,14 +32,59 @@ const rubber = paint(0x242b2c)
 const rim = paint(0x86918d)
 const orange = paint(0xe37b39)
 const birch = paint(0xd6ab70)
-const greenScreen = paint(0x91c7a1)
 const metal = STEEL_MATERIAL
 
-function lead(group: Group, points: Vec3Tuple[], radius = 0.0025) {
-  const path = new CatmullRomCurve3(points.map((p) => new Vector3(...p)))
-  const mesh = new Mesh(new TubeGeometry(path, 16, radius, 5, false), rubber)
-  group.add(mesh)
-  return mesh
+// Capture the plug and wire positions in the table's local frame before the
+// whole table is folded or moved. The existing factory plug models define the mouths.
+function benchLead(
+  table: Group,
+  source: Object3D,
+  destination: Object3D,
+  start: CablePlug,
+  end: CablePlug,
+  slack: Vector3,
+  color: number,
+) {
+  const group = new Group()
+  table.add(group)
+  source.add(start.group)
+  destination.add(end.group)
+  group.attach(start.group)
+  group.attach(end.group)
+  const flex = createFlexCable({
+    startAnchor: start.wireAnchor,
+    endAnchor: end.wireAnchor,
+    radiusM: 0.0021,
+    slackOffset: slack,
+    minYM: 0.0022,
+    leadLengthM: 0.012,
+    color,
+  })
+  updateFlexCable(flex)
+  group.add(flex.wire)
+  return group
+}
+
+function tablePort(
+  parent: Group,
+  x: number,
+  y: number,
+  z: number,
+  direction: Vector3,
+) {
+  const port = new Object3D()
+  port.position.set(x, y, z)
+  port.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), direction)
+  parent.add(port)
+  return port
+}
+
+export function createTapeHousing() {
+  const group = new Group()
+  box(group, orange, [0.083, 0.063, 0.033], [0, 0.032, 0])
+  box(group, rubber, [0.087, 0.013, 0.037], [0, 0.009, 0])
+  sign(group, "TAPE", 0.056, 0.021, [0, 0.036, 0.017])
+  return group
 }
 
 // Uline H-2504BL: 45 × 25 × 33 in, with two deep trays and 5 in casters.
@@ -73,11 +126,32 @@ export function createSurveyCart() {
       background: "#f2eee2",
       color: "#182a36",
     })
-  // Receiver transport case stays with the cart while the instruments are deployed.
-  box(group, orange, [0.3, 0.15, 0.4], [-0.13, 0.33, 0.07])
-  box(group, graphite, [0.306, 0.014, 0.404], [-0.13, 0.365, 0.07])
-  for (const z of [-0.07, 0.2])
-    box(group, rubber, [0.022, 0.052, 0.045], [-0.286, 0.37, z])
+  // The supplied aluminum antenna case and the field log travel on the cart.
+  const alloy = paint(0xb4bbb3)
+  box(group, alloy, [0.28, 0.155, 0.52], [-0.14, 0.324, 0.056])
+  box(group, rim, [0.286, 0.012, 0.525], [-0.14, 0.368, 0.056])
+  for (const z of [-0.12, 0.22])
+    box(group, metal, [0.019, 0.053, 0.037], [-0.286, 0.362, z])
+  rod(group, rubber, [-0.293, 0.324, -0.005], [-0.293, 0.324, 0.1], 0.01)
+  sign(group, "TEKBOX", 0.15, 0.041, [-0.14, 0.329, 0.318], {
+    color: "#344941",
+  })
+  box(group, birch, [0.15, 0.012, 0.19], [-0.16, 0.795, -0.295])
+  box(group, paint(0xf2ead4), [0.137, 0.005, 0.172], [-0.16, 0.804, -0.291])
+  for (const [label, z] of [
+    ["FIELD LOG", -0.344],
+    ["Ambient   H / V", -0.306],
+    ["Hold        H / V", -0.282],
+    ["Step        H / V", -0.258],
+  ] as const) {
+    sign(group, label, 0.12, 0.016, [-0.16, 0.808, z], {
+      color: "#29473c",
+    }).rotation.x = -Math.PI / 2
+  }
+  rod(group, orange, [-0.056, 0.803, -0.364], [-0.056, 0.803, -0.23], 0.003)
+  const jumper = createCalibrationJumper()
+  jumper.position.set(0.18, 0.79, 0.378)
+  group.add(jumper)
   return { group, wheels }
 }
 
@@ -116,14 +190,14 @@ export function createMotorTable() {
   top.add(laptop.group)
   const lid = laptop.display.parent!
   const laptopTitle = sign(
-    lid as Group,
+    lid,
     "NEMA17 MOTOR CONTROL",
     0.242,
     0.027,
     [0, 0.154, 0.0014],
   )
   const modes = ["USB disconnected", "Holding", "Stepping"].map((label) =>
-    sign(lid as Group, label, 0.225, 0.042, [0, 0.097, 0.0014], {
+    sign(lid, label, 0.225, 0.042, [0, 0.097, 0.0014], {
       color: "#e0d7ad",
     }),
   )
@@ -131,29 +205,55 @@ export function createMotorTable() {
   sign(top, "PD", 0.048, 0.019, [-0.18, 0.018, 0.099], {
     background: "#273b39",
   })
-  const connections = new Group()
-  lead(connections, [
-    [-0.163, 0.019, 0.098],
-    [-0.135, 0.005, 0.129],
-    [-0.09, 0.007, -0.039],
-    [-0.023, 0.031, -0.032],
-  ])
-  lead(connections, [
-    [0.059, 0.01, -0.038],
-    [0.049, 0.004, -0.094],
-    [-0.038, 0.007, -0.09],
-    [-0.023, 0.036, -0.017],
-  ])
-  top.add(connections)
-  lead(
+  const bankPort = tablePort(top, -0.165, 0.018, 0.098, new Vector3(0, 0, 1))
+  const loosePower = tablePort(top, -0.078, 0.006, 0.078, new Vector3(-1, 0, 0))
+  const looseData = tablePort(top, -0.067, 0.006, -0.071, new Vector3(0, 0, -1))
+  function usbLeads(connected: boolean) {
+    const group = new Group()
+    top.add(group)
+    const powerColor = 0x263b37,
+      dataColor = 0x658497
+    group.add(
+      benchLead(
+        top,
+        bankPort,
+        connected ? board.powerPort : loosePower,
+        createUsbCPlug({ overmoldColor: powerColor }),
+        createUsbCPlug({ overmoldColor: powerColor }),
+        new Vector3(-0.035, 0, 0.064),
+        powerColor,
+      ),
+    )
+    group.add(
+      benchLead(
+        top,
+        laptop.usbPortAnchor,
+        connected ? board.dataPort : looseData,
+        createUsbCPlug({ overmoldColor: dataColor }),
+        createUsbCPlug({ overmoldColor: dataColor }),
+        new Vector3(-0.028, 0, -0.105),
+        dataColor,
+      ),
+    )
+    return group
+  }
+  const plugged = usbLeads(true),
+    unplugged = usbLeads(false)
+  const stowed = new Group()
+  top.add(stowed)
+  for (const z of [-0.083, 0.1]) {
+    const coil = createCoiledUsbCable()
+    coil.position.set(-0.08, 0.009, z)
+    stowed.add(coil)
+  }
+  benchLead(
     top,
-    [
-      [0.02, 0.04, 0.0],
-      [0.041, 0.055, 0.0],
-      [0.043, 0.052, -0.031],
-      [0.019, 0.035, -0.029],
-    ],
-    0.003,
+    motor.cableSocket,
+    board.motorHeader,
+    createJstPlug({ pinCount: 6 }),
+    createJstPlug({ pinCount: 4 }),
+    new Vector3(0.035, 0.05, 0),
+    0x343e3e,
   )
   return {
     group,
@@ -172,7 +272,9 @@ export function createMotorTable() {
       laptopTitle.visible = open > 0.95
       for (const [i, label] of modes.entries())
         label.visible = open > 0.95 && i === (!on ? 0 : spinning ? 2 : 1)
-      connections.visible = on
+      plugged.visible = open > 0.75 && on
+      unplugged.visible = open > 0.75 && !on
+      stowed.visible = open <= 0.75
       laptop.display.material.color.setHex(on ? 0x276b70 : 0x203337)
     },
   }
@@ -217,22 +319,17 @@ export function createSurveyAntenna() {
   }
   rod(antenna, BLACK_PLASTIC_MATERIAL, [0, 0, -0.035], [0, 0, 0.035], 0.017)
   mast.add(antenna)
-  box(mast, orange, [0.113, 0.077, 0.027], [0, 0.7, 0.032])
-  box(mast, greenScreen, [0.078, 0.049, 0.002], [-0.008, 0.7, 0.047])
-  box(mast, graphite, [0.013, 0.023, 0.003], [0.041, 0.7, 0.047])
-  lead(
-    mast,
-    [
-      [0, 1.18, 0],
-      [-0.065, 1.13, 0.009],
-      [-0.047, 0.94, 0.019],
-      [-0.045, 0.75, 0.034],
-    ],
-    0.0025,
-  )
+  const feed = createAntennaFeed(antenna)
+  const coil = createStowedCoax()
+  coil.position.set(0, 0.55, 0.097)
+  group.add(coil)
   return {
     group,
-    update(open: number, vertical: number) {
+    feed,
+    update(open: number, vertical: number, paidOut: number) {
+      coil.visible = paidOut < 1
+      const remaining = Math.min(1, (1 - paidOut) * 2.4)
+      coil.scale.set(remaining, 1 - paidOut, remaining)
       for (const leg of legs) leg.rotation.x = -0.07 - 0.46 * open
       antenna.rotation.x = (-vertical * Math.PI) / 2
     },

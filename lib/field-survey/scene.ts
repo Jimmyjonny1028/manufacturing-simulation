@@ -17,14 +17,19 @@ import {
   createMotorTable,
   createSurveyAntenna,
   createSurveyCart,
+  createTapeHousing,
 } from "./equipment"
 import { createNeighborhood } from "./neighborhood"
 import { antennaSite, cartSite, motorSite, route, sampleSurvey } from "./plan"
 import { box, paint, rod, sign } from "./shapes"
+import { createSurveyCoax, createSurveyReceiver } from "./rf-equipment"
 
-export type SurveyView = "follow" | "plan" | "bench"
+export type SurveyView = "follow" | "plan" | "bench" | "rf" | "feed" | "input"
+export const isRfView = (view: SurveyView) =>
+  view === "rf" || view === "feed" || view === "input"
+type Labels = { feed: HTMLElement; cable: HTMLElement; input: HTMLElement }
 
-export function createSurveyScene(host: HTMLDivElement) {
+export function createSurveyScene(host: HTMLDivElement, labels: Labels) {
   const renderer = new WebGLRenderer({
     antialias: true,
     powerPreference: "high-performance",
@@ -68,11 +73,19 @@ export function createSurveyScene(host: HTMLDivElement) {
   const cart = createSurveyCart()
   const table = createMotorTable()
   const tripod = createSurveyAntenna()
-  scene.add(operator.group, cart.group, table.group, tripod.group)
+  const receiver = createSurveyReceiver()
+  receiver.group.position.set(0.04, 0.861, 0.374)
+  receiver.group.rotation.y = Math.PI / 2
+  cart.group.add(receiver.group)
+  const coax = createSurveyCoax(tripod.feed, receiver.rfInput)
+  scene.add(operator.group, cart.group, table.group, tripod.group, coax.group)
 
   const measure = new Group()
   const tape = paint(0xebbd5e)
+  const paintTick = paint(0x413c30)
   const offsetZ = motorSite.z + 0.65
+  const spool = createTapeHousing()
+  scene.add(spool)
   rod(
     measure,
     tape,
@@ -96,6 +109,15 @@ export function createSurveyScene(host: HTMLDivElement) {
     [(antennaSite.x + motorSite.x) / 2, 0.18, offsetZ],
     { background: "#254c44" },
   )
+  for (let cm = 10; cm < 300; cm += 10) {
+    const tick = cm % 50 === 0 ? 0.042 : 0.023
+    box(
+      measure,
+      paintTick,
+      [0.003, 0.002, tick],
+      [antennaSite.x + cm / 100, 0.046, offsetZ],
+    )
+  }
   scene.add(measure)
 
   const routeMarks = new Group()
@@ -129,6 +151,26 @@ export function createSurveyScene(host: HTMLDivElement) {
   const tripodLoad = new Vector3(0.182, 0.31, -0.36)
   const tableAt = motorSite.clone().setY(0.79)
 
+  const projected = new Vector3()
+  function placeLabel(element: HTMLElement, world: Vector3, show: boolean) {
+    element.hidden = !show
+    if (!show) return
+    projected.copy(world).project(camera)
+    if (
+      projected.z < -1 ||
+      projected.z > 1 ||
+      Math.abs(projected.x) > 1.08 ||
+      Math.abs(projected.y) > 1.08
+    ) {
+      element.hidden = true
+      return
+    }
+    const x = ((projected.x + 1) * host.clientWidth) / 2
+    const y = ((1 - projected.y) * host.clientHeight) / 2
+    element.style.left = x + "px"
+    element.style.top = y + "px"
+  }
+
   function draw(time: number, view: SurveyView) {
     if (lastTime === time && previousView === view && !cameraMoved) return
     const s = sampleSurvey(time)
@@ -156,7 +198,35 @@ export function createSurveyScene(host: HTMLDivElement) {
     tripod.group.rotation.set(0, s.cartYaw * (1 - s.antennaTravel), 0)
     tripod.group.rotateX((1 - s.antennaOpen) * 1.48)
     tripod.group.scale.setScalar(0.7 + 0.3 * s.antennaOpen)
-    tripod.update(s.antennaOpen, s.vertical)
+    tripod.update(s.antennaOpen, s.vertical, s.coaxPaidOut)
+    const rfAvailable = s.phase.id === "connect" || s.scanning
+    const rfView =
+      rfAvailable && isRfView(view)
+        ? view
+        : view === "follow" && s.phase.id === "connect"
+          ? "rf"
+          : null
+    const receiverMode = s.scanning
+      ? s.phase.id === "ambient"
+        ? "Ambient"
+        : s.spinning
+          ? "Stepping"
+          : "Holding"
+      : "Setup"
+    receiver.update(receiverMode, s.vertical >= 0.5)
+    coax.update(
+      s.coaxPaidOut,
+      rfView !== "feed" && rfView !== "input" && view !== "bench",
+    )
+    if (s.tableOpen > 0.999 && s.antennaOpen > 0.999) {
+      spool.position.set(motorSite.x + 0.032, 0.014, offsetZ)
+      spool.rotation.y = 0
+    } else {
+      spool.position.copy(
+        cart.group.localToWorld(new Vector3(0.19, 0.795, -0.32)),
+      )
+      spool.rotation.y = s.cartYaw
+    }
     measure.visible = s.tableOpen > 0.999 && s.antennaOpen > 0.999
     routeMarks.visible = view === "plan"
     operator.position.copy(s.walk)
@@ -169,9 +239,10 @@ export function createSurveyScene(host: HTMLDivElement) {
       const toward = heldKit.position.clone().sub(s.walk)
       operator.ccwYawRadians = Math.atan2(toward.x, toward.z)
     }
+    const savingTrace = s.savingTrace && rfView !== "input"
     for (const hand of operator.hands) {
       hand.isReaching =
-        s.pushing || s.carrying || (s.scanning && hand.side === 1)
+        s.pushing || s.carrying || (savingTrace && hand.side === 1)
       hand.targetFingerCurl = hand.isReaching ? 0.71 : 0.16
       hand.targetFingerDirection.set(0, -0.9, 0.35)
       if (s.pushing) {
@@ -184,37 +255,64 @@ export function createSurveyScene(host: HTMLDivElement) {
         hand.targetPosition.copy(heldKit.position)
         hand.targetPosition.x += hand.side * 0.135
         hand.targetPosition.y = Math.max(0.71, heldKit.position.y)
-      } else if (s.scanning) {
-        hand.targetPosition.copy(antennaSite).add(new Vector3(0, 0.72, -0.08))
+      } else if (savingTrace) {
+        receiver.screen.localToWorld(
+          hand.targetPosition.set(0.035, 0.013, 0.025),
+        )
       }
     }
-    updateOperatorPose(operator, dt)
+    updateOperatorPose(
+      operator,
+      view === "input" && view !== previousView ? 1 : dt,
+    )
     const isBench = view === "bench" && s.scanning
     const field = s.inField && time >= 24.2 && time < 73.8
-    const framing = isBench ? "bench" : field ? "field" : "cart"
-    const focus = isBench
-      ? motorSite.clone().setY(0.83)
-      : field
-        ? new Vector3((antennaSite.x + cartSite.x) / 2 + 0.36, 0.69, -9.85)
-        : s.cart.clone().lerp(s.walk, 0.42).setY(1.02)
-    if (view === "plan") focus.set(-1, 0.12, 0.0)
-    const plan = view === "plan"
-    if (previousView !== view || (!plan && previousFraming !== framing)) {
-      const offset = plan
-        ? new Vector3(0.1, 40, 21)
-        : isBench
-          ? new Vector3(0.29, 0.19, 0.4)
-          : field
-            ? new Vector3(0.8, 2.75, 6.85)
-            : new Vector3(3.15, 1.31, 2.72)
-      const aspect = camera.aspect
-      offset.multiplyScalar(
-        plan
-          ? Math.max(1.23, 1.81 / aspect)
-          : field
-            ? Math.max(0.87, 1.42 / aspect)
-            : Math.max(0.93, 0.69 / aspect),
+    const framing = rfView ?? (isBench ? "bench" : field ? "field" : "cart")
+    const feed = tripod.feed.getWorldPosition(new Vector3())
+    const input = receiver.rfInput.getWorldPosition(new Vector3())
+    let focus: Vector3
+    let offset: Vector3
+    const aspect = camera.aspect
+    if (view === "plan") {
+      focus = new Vector3(-2, 0.12, 0)
+      offset = new Vector3(0.1, 40, 21).multiplyScalar(
+        Math.max(1.23, 1.81 / aspect),
       )
+    } else if (framing === "input") {
+      focus = receiver.screen.getWorldPosition(new Vector3()).lerp(input, 0.38)
+      offset = new Vector3(-0.11, 0.095, 0.2).multiplyScalar(
+        Math.max(0.92, 0.83 / aspect),
+      )
+    } else if (framing === "feed") {
+      focus = feed.clone().add(new Vector3(0.04, 0, 0))
+      offset = new Vector3(-0.4, 0.17, 0.41).multiplyScalar(
+        Math.max(0.95, 0.9 / aspect),
+      )
+    } else if (framing === "rf") {
+      focus = feed.clone().lerp(input, 0.5).setY(0.68)
+      offset = new Vector3(-4.35, 2.65, -1.45).multiplyScalar(
+        Math.max(0.96, 1.35 / aspect),
+      )
+    } else if (isBench) {
+      focus = motorSite.clone().setY(0.83)
+      offset = new Vector3(0.29, 0.19, 0.4).multiplyScalar(
+        Math.max(0.93, 0.69 / aspect),
+      )
+    } else if (field) {
+      focus = new Vector3((motorSite.x + cartSite.x) / 2 - 0.16, 0.68, -9.75)
+      offset = new Vector3(0.45, 2.85, 7.15).multiplyScalar(
+        Math.max(0.87, 1.42 / aspect),
+      )
+    } else {
+      focus = s.cart.clone().lerp(s.walk, 0.42).setY(1.02)
+      offset = new Vector3(3.15, 1.31, 2.72).multiplyScalar(
+        Math.max(0.93, 0.69 / aspect),
+      )
+    }
+    if (
+      previousView !== view ||
+      (view !== "plan" && previousFraming !== framing)
+    ) {
       controls.target.copy(focus)
       camera.position.copy(focus).add(offset)
       controls.update()
@@ -230,6 +328,11 @@ export function createSurveyScene(host: HTMLDivElement) {
     sun.target.position.copy(s.cart).lerp(field ? motorSite : s.walk, 0.45)
     sun.position.copy(sun.target.position).add(new Vector3(8, 12, 7))
     controls.update()
+    camera.updateMatrixWorld()
+    const overview = rfView === "rf" || (view === "follow" && s.scanning)
+    placeLabel(labels.feed, feed, overview)
+    placeLabel(labels.input, input, overview)
+    placeLabel(labels.cable, coax.midpoint, overview && s.coaxPaidOut > 0.7)
     renderer.render(scene, camera)
     cameraMoved = false
   }

@@ -6,7 +6,7 @@ import {
 } from "lib/scene/primitives"
 import {
   CanvasTexture,
-  type Group,
+  type Object3D,
   type Material,
   Mesh,
   MeshBasicMaterial,
@@ -18,7 +18,7 @@ import {
 export const paint = (color: number) => createStandardMaterial({ color })
 
 export function box(
-  parent: Group,
+  parent: Object3D,
   material: Material,
   size: Vec3Tuple,
   at: Vec3Tuple,
@@ -29,7 +29,7 @@ export function box(
 }
 
 export function rod(
-  parent: Group,
+  parent: Object3D,
   material: Material,
   from: Vec3Tuple,
   to: Vec3Tuple,
@@ -53,7 +53,7 @@ export function rod(
 }
 
 export function sign(
-  parent: Group,
+  parent: Object3D,
   label: string,
   width: number,
   height: number,

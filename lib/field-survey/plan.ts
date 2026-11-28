@@ -7,7 +7,7 @@ export const phases = [
     title: "Check the cart",
     location: "2325 Third Street",
     detail:
-      "Check the Uline H-2504BL at the loading entrance. It carries the motor kit, USB-PD bank, battery laptop, receiver and folded antenna.",
+      "Check the Uline H-2504BL. Pack the antenna and tripod, RF coax, tinySA with microSD, motor table, motor kit, USB leads, laptop, PD bank and measuring tape.",
   },
   {
     id: "walk",
@@ -23,7 +23,15 @@ export const phases = [
     title: "Set the 3 m spacing",
     location: "Esprit Park · south meadow",
     detail:
-      "Leave the cart on the path. Carry out the wooden motor table and the antenna tripod. Measure from the motor to the antenna center.",
+      "Park the cart behind the antenna. Set the motor on the wooden table and use the fiberglass tape to mark 3 m horizontally to the tripod-mounted antenna.",
+  },
+  {
+    id: "connect",
+    start: 36,
+    title: "Connect the RF chain",
+    location: "Esprit Park · south meadow",
+    detail:
+      "Seat the N plug on the antenna, lay the coax behind the tripod and screw the SMA plug onto the tinySA RF input on the cart.",
   },
   {
     id: "ambient",
@@ -31,7 +39,7 @@ export const phases = [
     title: "Record the ambient",
     location: "Esprit Park · south meadow",
     detail:
-      "Keep the receiver on and both motor USB feeds off. Sweep the background in horizontal and vertical polarization.",
+      "Leave both controller USB plugs disconnected. Sweep on tinySA battery power in both polarizations. Save the ambient traces to microSD and record the setup.",
   },
   {
     id: "hold",
@@ -39,7 +47,7 @@ export const phases = [
     title: "Hold the motor",
     location: "Esprit Park · south meadow",
     detail:
-      "Power the controller from the USB-PD bank. Command holding current from the battery laptop and repeat the same sweep.",
+      "Connect the USB-PD bank to PWR and the battery laptop to DATA. Command holding current and save horizontal and vertical traces with the same receiver settings.",
   },
   {
     id: "step",
@@ -55,7 +63,7 @@ export const phases = [
     title: "Stow the instruments",
     location: "Esprit Park · south meadow",
     detail:
-      "Switch off the motor, fold the tripod and table, and carry both kits back to their places on the cart.",
+      "Save the traces and record the receiver settings. Disconnect and coil the RF cable, unplug the controller, and stow the tripod, table and tape on the cart.",
   },
   {
     id: "return",
@@ -70,7 +78,7 @@ export const phases = [
 export const duration = 95
 export const motorSite = new Vector3(-18.35, 0, -11.2)
 export const antennaSite = new Vector3(motorSite.x - 3, 0, motorSite.z)
-export const cartSite = new Vector3(-16, 0, -8)
+export const cartSite = new Vector3(-22.8, 0, -8)
 const point = (x: number, z: number) => new Vector3(x, 0, z)
 const corners = [
   point(17, 10),
@@ -111,22 +119,27 @@ export function phaseAt(seconds: number) {
 
 // Position of the operator standing beside each kit. A complete out-and-back is
 // part of both transfers so the second kit waits on the cart until it is collected.
-const pickup = new Vector3(-15.96, 0, -8.58)
+const pickup = cartSite.clone().add(new Vector3(0.04, 0, -0.58))
 const beside = (site: Vector3) => site.clone().add(new Vector3(0, 0, -0.55))
 const besideTable = beside(motorSite)
 const besideAntenna = beside(antennaSite)
-const observation = antennaSite.clone().add(new Vector3(-0.6, 0, -0.43))
+const observation = cartSite.clone().add(new Vector3(-0.12, 0, 0.6))
 
 function transfer(seconds: number, start: number) {
   return ease((seconds - start) / 3.3)
 }
 
 function setupWalk(t: number) {
-  if (t < 1.2) return interpolate(new Vector3(-15.12, 0, -8), pickup, t / 1.2)
+  if (t < 1.2)
+    return interpolate(
+      cartSite.clone().add(new Vector3(0.88, 0, 0)),
+      pickup,
+      t / 1.2,
+    )
   if (t < 5) return interpolate(pickup, besideTable, (t - 1.3) / 3.3)
   if (t < 8) return interpolate(besideTable, pickup, (t - 5) / 2.9)
   if (t < 12.5) return interpolate(pickup, besideAntenna, (t - 8.7) / 3.3)
-  return interpolate(besideAntenna, observation, (t - 13) / 1.8)
+  return interpolate(besideAntenna, observation, (t - 13) / 2.8)
 }
 
 export function sampleSurvey(seconds: number) {
@@ -147,6 +160,8 @@ export function sampleSurvey(seconds: number) {
   const antennaTravel = transfer(setupTime, 8.7)
   const tableOpen = ease((setupTime - 4.6) / 1.05)
   const antennaOpen = ease((setupTime - 12) / 1.05)
+  const coaxPaidOut = ease((setupTime - 13) / 2.8)
+  const rfConnected = coaxPaidOut === 1
   const walk = inField ? setupWalk(setupTime) : pusher
   const stepDirection = setupWalk(Math.min(16, setupTime + 0.06)).sub(
     setupWalk(Math.max(0, setupTime - 0.06)),
@@ -160,7 +175,7 @@ export function sampleSurvey(seconds: number) {
     ? cartYaw
     : fieldWalking
       ? Math.atan2(stepDirection.x, stepDirection.z)
-      : Math.atan2(antennaSite.x - walk.x, antennaSite.z - walk.z)
+      : Math.atan2(cartSite.x - 0.38 - walk.x, cartSite.z + 0.04 - walk.z)
   const scanning =
     phase.id === "ambient" || phase.id === "hold" || phase.id === "step"
   const phaseEnd = phases[phases.indexOf(phase) + 1]?.start ?? duration
@@ -179,9 +194,14 @@ export function sampleSurvey(seconds: number) {
     antennaTravel,
     tableOpen,
     antennaOpen,
+    coaxPaidOut,
+    rfConnected,
     pushing: !inField,
     walking: inField ? fieldWalking : (t > 5 && t < 23) || (t > 75 && t < 94),
     scanning,
+    savingTrace:
+      scanning &&
+      ((scanProgress > 0.4 && scanProgress < 0.47) || scanProgress > 0.91),
     vertical: scanning ? ease((scanProgress - 0.46) / 0.08) : 0,
     motorOn: phase.id === "hold" || phase.id === "step",
     spinning: phase.id === "step",

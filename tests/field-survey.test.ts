@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test"
+import { Group, Mesh, Object3D, TubeGeometry, Vector3 } from "three"
+import { createSurveyCoax } from "lib/field-survey/rf-equipment"
 import {
   antennaSite,
   cartSite,
@@ -20,6 +22,8 @@ test("seeking straight to a sweep deploys both kits 3 m apart and reproduces bot
     expect(horizontal.tableOpen).toBe(1)
     expect(horizontal.antennaOpen).toBe(1)
     expect(horizontal.scanning).toBe(true)
+    expect(horizontal.rfConnected).toBe(true)
+    expect(vertical.rfConnected).toBe(true)
     expect(horizontal.motorOn).toBe(on)
     expect(horizontal.spinning).toBe(spinning)
     expect(horizontal.vertical).toBe(0)
@@ -47,4 +51,54 @@ test("both kits travel on the cart, deploy in sequence, and stow before the retu
     sampleSurvey(duration).cart.distanceTo(sampleSurvey(0).cart),
   ).toBeCloseTo(0)
   expect(sampleSurvey(duration).walking).toBe(false)
+})
+
+test("the RF feed unrolls after the tripod opens and is coiled again before transport", () => {
+  expect(sampleSurvey(12).coaxPaidOut).toBe(0)
+  expect(sampleSurvey(36).rfConnected).toBe(false)
+  const laying = sampleSurvey(37.5)
+  expect(laying.antennaOpen).toBe(1)
+  expect(laying.coaxPaidOut).toBeGreaterThan(0)
+  expect(laying.coaxPaidOut).toBeLessThan(1)
+  expect(sampleSurvey(60.5).coaxPaidOut).toBeCloseTo(laying.coaxPaidOut)
+  expect(sampleSurvey(75).coaxPaidOut).toBe(0)
+})
+
+test("coax stays seated at both ports in H and V and routes behind the measurement line", () => {
+  const antenna = new Group()
+  antenna.position.copy(antennaSite).y = 1.18
+  const feed = new Object3D()
+  feed.position.x = -0.151
+  antenna.add(feed)
+  const rfInput = new Object3D()
+  rfInput.position.copy(cartSite).add(new Vector3(-0.443, 0.846, 0.04))
+  const coax = createSurveyCoax(feed, rfInput)
+  const tube = coax.group.getObjectByName(
+    "RF coax jacket",
+  ) as Mesh<TubeGeometry>
+  const sma = coax.group.getObjectByName("SMA-male cable plug")!
+  for (const polar of [0, -Math.PI / 2]) {
+    antenna.rotation.x = polar
+    coax.update(1, true)
+    const curve = tube.geometry.parameters.path
+    expect(
+      curve
+        .getPointAt(0)
+        .distanceTo(feed.localToWorld(new Vector3(-0.065, 0, 0))),
+    ).toBeLessThan(1e-6)
+    expect(
+      curve
+        .getPointAt(1)
+        .distanceTo(sma.localToWorld(new Vector3(-0.037, 0, 0))),
+    ).toBeLessThan(1e-6)
+    expect(
+      sma.getWorldPosition(new Vector3()).distanceTo(rfInput.position),
+    ).toBeLessThan(1e-6)
+    const points = curve.getSpacedPoints(160)
+    expect(Math.min(...points.map((p) => p.y))).toBeGreaterThan(0.0235)
+    expect(Math.max(...points.map((p) => p.x))).toBeLessThan(antennaSite.x)
+  }
+  coax.update(0, false)
+  expect(coax.group.visible).toBe(false)
+  expect(feed.getObjectByName("N-male cable plug")!.visible).toBe(false)
 })

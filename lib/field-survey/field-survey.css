@@ -109,12 +109,22 @@
   display: block;
   touch-action: none;
 }
-.fs-views {
-  display: flex;
-  gap: 2px;
+.fs-camera-controls {
   position: absolute;
+  z-index: 2;
   top: 15px;
   left: 15px;
+  right: 10px;
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  pointer-events: none;
+}
+.fs-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  pointer-events: auto;
   background: #f8f7eff2;
   border: 1px solid #a8b2a4;
   border-radius: 5px;
@@ -434,7 +444,7 @@
     padding: 8px 10px;
     gap: 9px;
   }
-  .fs-views {
+  .fs-camera-controls {
     top: 10px;
     left: 10px;
   }
@@ -457,5 +467,92 @@
   .fs-notes {
     margin-top: 10px;
     padding-top: 8px;
+  }
+}
+
+.fs-rf-views button {
+  font-size: 11px;
+  padding: 4px 7px;
+}
+.fs-callout {
+  position: absolute;
+  white-space: nowrap;
+  font:
+    600 11px / 1.2 Inter,
+    system-ui,
+    sans-serif !important;
+  border: 1px solid #c9d5cd;
+  color: #203f35;
+  background: #fffef4f2;
+  border-radius: 4px;
+  padding: 5px 7px;
+  transform: translate(-50%, calc(-100% - 17px));
+  box-shadow: 0 1px 4px #1b332425;
+}
+.fs-callout[hidden] {
+  display: none;
+}
+.fs-callout::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  height: 17px;
+  top: 100%;
+  left: 50%;
+  background: #346c81;
+}
+.fs-callout:hover {
+  border-color: #376f86;
+}
+.fs-coax {
+  color: #075579;
+  border-color: #b1c9ce;
+  transform: translate(-50%, 12px);
+  pointer-events: none;
+}
+.fs-coax::after {
+  height: 12px;
+  top: auto;
+  bottom: 100%;
+  background: #2581a0;
+}
+.fs-patch-note {
+  border-left: 3px solid #3a7e93;
+  padding-left: 8px;
+}
+.fs-kit {
+  margin: 0 7px 10px;
+  border-top: 1px solid #c8d0c1;
+  padding-top: 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #40574a;
+}
+.fs-kit summary {
+  cursor: pointer;
+  font-weight: 680;
+  color: #274837;
+}
+.fs-kit dl {
+  margin: 10px 0 0;
+}
+.fs-kit dt {
+  font-weight: 650;
+  margin: 8px 0 2px;
+}
+.fs-kit dd {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .fs-views button {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .fs-kit {
+    margin: 0 0 8px;
+    padding-top: 8px;
+  }
+  .fs-callout {
+    font-size: 10px !important;
   }
 }

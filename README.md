@@ -9,7 +9,7 @@ bun install
 bun run start
 ```
 
-`bun run start` opens React Cosmos; pick **pages / manufacturing-simulation**. The separate **manufacturing-simulation-field-survey** page follows a Uline H-2504BL from 2325 Third Street to the south meadow at Esprit Park. Use the field sequence to jump to the 3 m setup, ambient, holding and stepping pre-scans, or return trip. Street lengths are compressed. The scenario models the workflow and equipment geometry without predicting RF levels.
+`bun run start` opens React Cosmos; pick **pages / manufacturing-simulation**. The separate **manufacturing-simulation-field-survey** page follows a Uline H-2504BL from 2325 Third Street to the south meadow at Esprit Park. Use the field sequence to jump to the 3 m setup, ambient, holding and stepping pre-scans, or return trip. **RF hookup** pauses at the deployed receive chain. Follow the blue 50 Ω coax from the antenna’s N connector to the analyzer’s SMA RF input, or select a connector for a close-up. **Field equipment** lists the receive gear, both USB feeds, motor harness, measurement tape and recording kit. Street lengths are compressed. The scenario models the workflow and equipment geometry without predicting RF levels. Hardware references include the [Tekbox TBMA1B specifications](https://www.tekbox.com/product/tbma1b-biconical-antenna/) and the [tinySA Ultra/Ultra+ controls](https://tinysa.org/wiki/pmwiki.php?n=TinySA4.MenuTree).
 
 The simulation also runs headless, which is how the tests time the job:
 

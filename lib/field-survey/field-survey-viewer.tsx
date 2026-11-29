@@ -336,7 +336,21 @@ export function FieldSurveyViewer() {
                 PLL. BOOTSEL updates use a 1.2 GHz PLL and call for 6 GHz if
                 included. Formal SDoC measurements also need a validated site
                 and at least 1 MHz receiver bandwidth above 1 GHz. The tinySA
-                reaches 850 kHz.
+                reaches 850 kHz.{" "}
+                <a
+                  href={
+                    "./renderer.html?fixtureId=" +
+                    encodeURIComponent(
+                      JSON.stringify({
+                        path: "pages/manufacturing-simulation-receiver-calibration.page.tsx",
+                      }),
+                    ) +
+                    "&locked=true"
+                  }
+                  target="_top"
+                >
+                  Open the SAN-60 calibration bench.
+                </a>
               </dd>
             </dl>
           </details>

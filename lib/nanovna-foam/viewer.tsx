@@ -1,3 +1,4 @@
+import { BenchLink } from "../nanovna-foam/bench-link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createBench, type BenchView, type FixtureView } from "./bench"
 import {
@@ -180,6 +181,7 @@ export function FoamViewer() {
           </div>
           <span className="nv-top-divider">/</span>
           <span>RF workbench</span>
+          <BenchLink page="nanovna-foam-plates">Flat sample bench</BenchLink>
         </div>
       </header>
       <div className="nv-content">

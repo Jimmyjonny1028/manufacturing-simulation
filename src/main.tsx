@@ -1,6 +1,7 @@
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import BareUnitBaggingPage from "../pages/manufacturing-simulation-bare-unit.page"
+import NanoVnaFoamPlatesPage from "../pages/nanovna-foam-plates.page"
 import NanoVnaFoamPage from "../pages/nanovna-foam.page"
 import ManufacturingSimulationPage from "../pages/manufacturing-simulation.page"
 
@@ -18,11 +19,13 @@ const isBaggedLine =
     ?.getAttribute("content") === "bagged"
 
 const Page =
-  line === "nanovna-foam"
-    ? NanoVnaFoamPage
-    : isBaggedLine
-      ? BareUnitBaggingPage
-      : ManufacturingSimulationPage
+  line === "nanovna-foam-plates"
+    ? NanoVnaFoamPlatesPage
+    : line === "nanovna-foam"
+      ? NanoVnaFoamPage
+      : isBaggedLine
+        ? BareUnitBaggingPage
+        : ManufacturingSimulationPage
 
 createRoot(root).render(
   <StrictMode>

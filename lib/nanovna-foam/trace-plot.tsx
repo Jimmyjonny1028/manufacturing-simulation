@@ -10,7 +10,9 @@ export function TracePlot({
   traces,
   marker,
   setMarker,
+  quantity = "S11",
 }: {
+  quantity?: "S11" | "Conductance"
   traces: Trace[]
   marker: number
   setMarker: (f: number) => void
@@ -31,13 +33,16 @@ export function TracePlot({
     bottom = 108
   const finite = traces.flatMap((t) => t.values.filter(Number.isFinite))
   const hasLoad = traces.some((t) => t.values.some((v) => !Number.isFinite(v)))
-  const limit = hasLoad ? 60 : Math.max(0.01, -Math.min(0, ...finite) * 1.12)
+  const positive = quantity === "Conductance"
+  const peak = positive ? Math.max(0, ...finite) : -Math.min(0, ...finite)
+  const limit = hasLoad ? 60 : Math.max(0.01, peak * 1.12)
   const powerOfTen = 10 ** Math.floor(Math.log10(limit))
   const extent = (Math.ceil((limit / powerOfTen) * 2) / 2) * powerOfTen
   const x = (f: number) => left + ((right - left) * (f - 30)) / 120
   const y = (v: number) =>
     Number.isFinite(v)
-      ? top + (bottom - top) * Math.min(1, -v / extent)
+      ? top +
+        (bottom - top) * (positive ? 1 - v / extent : Math.min(1, -v / extent))
       : bottom
   return (
     <div className="nv-plot">
@@ -46,7 +51,11 @@ export function TracePlot({
         viewBox={`0 0 ${width} 131`}
         preserveAspectRatio="none"
         role="img"
-        aria-label="Modeled S11 magnitude across 30 to 150 MHz"
+        aria-label={
+          positive
+            ? "Modeled conductance in millisiemens across 30 to 150 MHz"
+            : "Modeled S11 magnitude across 30 to 150 MHz"
+        }
         onClick={(e) => {
           const b = e.currentTarget.getBoundingClientRect()
           setMarker(
@@ -78,11 +87,11 @@ export function TracePlot({
               y={top + ((bottom - top) * i) / 4 + 4}
               textAnchor="end"
             >
-              {i === 0
-                ? "0"
-                : ((-extent * i) / 4).toFixed(
-                    extent < 0.1 ? 3 : extent < 2 ? 2 : 1,
-                  )}
+              {Number(
+                ((positive ? 1 - i / 4 : -i / 4) * extent).toFixed(
+                  extent < 0.1 ? 3 : extent < 2 ? 2 : 1,
+                ),
+              )}
             </text>
           </g>
         ))}

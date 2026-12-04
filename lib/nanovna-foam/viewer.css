@@ -611,3 +611,16 @@
     order: 3;
   }
 }
+
+.nv-bench-link {
+  margin-left: auto;
+  color: #e6f5ed;
+  text-underline-offset: 3px;
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  .nv-top-inner:has(.nv-bench-link) > .nv-top-divider,
+  .nv-top-divider + span:has(+ .nv-bench-link) {
+    display: none;
+  }
+}

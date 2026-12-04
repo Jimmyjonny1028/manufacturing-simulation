@@ -61,7 +61,11 @@ function Bench({ view }: { view: BenchView }) {
           <>
             <span className="nv-pin nv-pin-port">CH0</span>
             <span className="nv-pin">Sample plane</span>
-            <span className="nv-pin nv-pin-coupon">Foam offcut</span>
+            <span className="nv-pin nv-pin-coupon">
+              {view.mode === "Exploded" && view.termination in materials
+                ? "Foam sample"
+                : "Foam offcut"}
+            </span>
             <span className="nv-pin" hidden={view.mode !== "Exploded"}>
               Backplate
             </span>

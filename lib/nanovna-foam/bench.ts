@@ -423,7 +423,10 @@ export function createBench(host: HTMLDivElement, labels: HTMLSpanElement[]) {
       sleeves[i].visible = show
       sleeves[i].scale.x = view.thickness
       rings[i].visible = sample && i === (view.mode === "Cutaway" ? 0 : 1)
-      rings[i].scale.x = view.thickness
+      if (last?.thickness !== view.thickness) {
+        rings[i].geometry.dispose()
+        rings[i].geometry = annulus(19.5, 8.5, view.thickness, i === 0)
+      }
       rings[i].material =
         view.termination === "plain" ? plainFoam : graphiteFoam
     }
@@ -447,11 +450,17 @@ export function createBench(host: HTMLDivElement, labels: HTMLSpanElement[]) {
       cap.position.x = planeX + view.thickness + 1.9 + shift + separation * 18
       rear.position.x = cap.position.x + 2.9
       anchors[3].set(cap.position.x + 2, axisY + 20, axisZ)
+      if (view.mode === "Exploded" && sample)
+        anchors[2].set(planeX + shift + view.thickness / 2, axisY + 19.5, axisZ)
+      else anchors[2].set(55, 9, 36)
       render()
       if (t < 1) frame = requestAnimationFrame(positionParts)
     }
     drawScreen(view)
+    const reframe =
+      last?.thickness !== view.thickness || last?.mode !== view.mode
     last = view
+    if (reframe) resize()
     positionParts(startTime)
   }
   function resize() {
@@ -459,7 +468,9 @@ export function createBench(host: HTMLDivElement, labels: HTMLSpanElement[]) {
       h = host.clientHeight
     if (!w || !h) return
     const aspect = w / h
-    const width = Math.max(306, 139 * aspect)
+    const allowance =
+      last?.mode === "Exploded" ? Math.max(0, last.thickness - 28) * 2.5 : 0
+    const width = Math.max(306 + allowance, 139 * aspect)
     camera.left = -width / 2
     camera.right = width / 2
     camera.top = width / aspect / 2

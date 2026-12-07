@@ -8,14 +8,18 @@ import {
 } from "../nanovna-foam/model"
 import { TracePlot, type Trace } from "../nanovna-foam/trace-plot"
 import { createPlateBench, type PlateBenchState, type PlateView } from "./bench"
-import { plateResponse } from "./model"
+import { exampleOverlap, plateResponse, SAMPLE_SIDE_MM } from "./model"
 import "../nanovna-foam/viewer.css"
 import "./viewer.css"
 
 const labels = {
-  Layers: ["Upper copper face", "3 mm foam slice", "Lower copper face"],
-  Assembled: ["NanoVNA CH0", "Screw terminals", "Closed plates"],
-  Wiring: ["Center → upper foil", "Shield → lower foil", "SMA cable end"],
+  Layers: ["FR-1 · copper down", "8 mm foam", "FR-1 · copper up"],
+  Assembled: ["NanoVNA Port 1", "Clip lead", "Closed plates"],
+  Wiring: [
+    "Center → upper copper",
+    "Shield → lower copper",
+    "Coax splits to clips",
+  ],
 }
 const sampleIds = Object.keys(materials) as MaterialId[]
 type Capture = { material: MaterialId; gap: number }
@@ -72,7 +76,7 @@ function Bench({
         className="nv-scene plate-scene"
         data-view={state.view}
         ref={host}
-        aria-label="3D NanoVNA and square copper electrodes on a tabletop"
+        aria-label="3D NanoVNA and single-sided copper-clad FR-1 boards on a tabletop"
       >
         {failed ? (
           <p className="nv-no-gl">
@@ -115,18 +119,19 @@ export function PlateViewer() {
   const [marker, setMarker] = useState(90)
   const [quantity, setQuantity] = useState<"S11" | "Conductance">("Conductance")
   const [captures, setCaptures] = useState<Capture[]>([])
+  const [overlap, setOverlap] = useState(exampleOverlap)
   const points = useMemo(
-    () => frequencies.map((f) => plateResponse(material, f, gap)),
-    [material, gap],
+    () => frequencies.map((f) => plateResponse(material, f, gap, overlap)),
+    [material, gap, overlap],
   )
   const baseline = useMemo(
-    () => frequencies.map((f) => plateResponse("plain", f)),
-    [],
+    () => frequencies.map((f) => plateResponse("plain", f, 0, overlap)),
+    [overlap],
   )
   const dbTrace = useMemo(() => points.map((p) => p.db), [points])
   const state = useMemo(
-    () => ({ view, material, marker, trace: dbTrace }),
-    [view, material, marker, dbTrace],
+    () => ({ view, material, marker, trace: dbTrace, overlap }),
+    [view, material, marker, dbTrace, overlap],
   )
   const at = points[marker - 30]
   const field = quantity === "Conductance" ? "conductanceMs" : "db"
@@ -169,8 +174,7 @@ export function PlateViewer() {
           <div>
             <h1>Parallel-plate foam test</h1>
             <p className="nv-subtitle">
-              Compare flat foam samples between two copper electrodes on your
-              desk.
+              Compare 8 mm foam samples between two single-sided FR-1 boards.
             </p>
           </div>
           <span className="nv-band">
@@ -189,7 +193,7 @@ export function PlateViewer() {
                   </p>
                   <h2>
                     {quantity === "S11"
-                      ? "CH0 reflection"
+                      ? "Port 1 reflection"
                       : "Through-thickness conductance"}
                   </h2>
                 </div>
@@ -249,6 +253,59 @@ export function PlateViewer() {
           </div>
           <aside className="nv-card plate-controls">
             <h2>Sample setup</h2>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                const data = new FormData(event.currentTarget)
+                setOverlap({
+                  width: Number(data.get("width")),
+                  length: Number(data.get("length")),
+                })
+              }}
+            >
+              <fieldset
+                className="plate-geometry"
+                disabled={captures.length > 0}
+              >
+                <legend>Copper overlap</legend>
+                <div>
+                  <label>
+                    Width (mm)
+                    <input
+                      type="number"
+                      name="width"
+                      required
+                      min="1"
+                      max="300"
+                      step="any"
+                      defaultValue={exampleOverlap.width}
+                    />
+                  </label>
+                  <label>
+                    Length (mm)
+                    <input
+                      type="number"
+                      name="length"
+                      required
+                      min="1"
+                      max="300"
+                      step="any"
+                      defaultValue={exampleOverlap.length}
+                    />
+                  </label>
+                  <button type="submit">Apply</button>
+                </div>
+              </fieldset>
+            </form>
+            <p className="plate-help">
+              Measuring {overlap.width} × {overlap.length} mm at 8 mm spacing.{" "}
+              {captures.length
+                ? "Clear the saved seatings to change the overlap."
+                : "Enter the rectangle where copper faces copper. The starting size matches the mold."}
+              {(overlap.width > SAMPLE_SIDE_MM ||
+                overlap.length > SAMPLE_SIDE_MM) &&
+                " The model fills the area around the centered 76.2 mm square with air."}
+            </p>
             <label className="nv-select-label">
               Installed sample
               <select
@@ -283,7 +340,7 @@ export function PlateViewer() {
             </label>
             <p className="plate-help">
               Vary the gap to explore imperfect contact when you reseat a slice.
-              The spacers hold the plates 3 mm apart.
+              The modeled copper faces stay 8 mm apart.
             </p>
             <button
               className="nv-action"
@@ -298,20 +355,24 @@ export function PlateViewer() {
             <h3>At the bench</h3>
             <ol className="plate-instructions">
               <li>
-                <strong>Calibrate at the cable end.</strong> Set CH0 to 30–150
-                MHz. Record open, short and 50 Ω load before attaching the
-                screw-terminal adapter.
+                <strong>Set up Port 1.</strong> Sweep 30–150 MHz. Calibrate
+                open, short and 50 Ω load at the SMA connection where the clip
+                lead will attach. Connect the lead and keep its shape fixed for
+                all readings.
               </li>
               <li>
-                <strong>Make the sandwich.</strong> Put 3-inch copper squares on
-                rigid plastic, foil facing inward. Connect one short tab per
-                terminal. Place the foam between the faces and plastic spacers
-                just outside the foil.
+                <strong>Face the copper inward.</strong> Offset the FR-1 boards
+                to expose one copper lip on each. Clip the SMA center lead to
+                the upper lip and the shield lead to the lower lip. Check the
+                leads with a continuity meter. Measure the copper overlap.
               </li>
               <li>
-                <strong>Swap equal-size slices.</strong> Start with plain foam.
-                Save complex S11, remove and reseat each slice three times, then
-                compare the spread at the same frequency.
+                <strong>Compare at 8 mm.</strong> Center the cured square and
+                bring both faces into light contact. Trim overhanging foam if it
+                obstructs a clip. Mark the board positions. For an air
+                reference, hold the same gap with insulating stops outside the
+                overlap. Save complex S11 for air, plain foam and graphite foam.
+                Reseat each foam three times to check the spread.
               </li>
             </ol>
             <details className="nv-notes">
@@ -325,20 +386,16 @@ export function PlateViewer() {
               </p>
               <p>
                 Every sweep assumes closed plates. Conductivity and permittivity
-                are examples. Cable-end calibration leaves the adapter and tabs
-                in the real reading. The model omits their impedance, edge
-                fields and contact resistance. Identical settings reproduce the
-                same ideal sweep.
+                are examples. Calibration at the SMA leaves the clip cable and
+                jaws in the real reading. Lead inductance, stray capacitance,
+                edge fields and contact resistance can shift the measured
+                response. Identical settings reproduce the same ideal sweep.
               </p>
               <p>
                 This test screens bulk-mixed foam through its thickness. Surface
                 coatings can conduct along the sheet.
               </p>
               <p>
-                <a href="https://atlas-scientific.com/connectors/sma-screw-terminal/">
-                  SMA screw-terminal adapter
-                </a>{" "}
-                ·{" "}
                 <a href="https://www.keysight.com/content/dam/keysight/en/doc/ungate/technical-overviews/5992-0263.pdf#page=19">
                   Parallel-plate method
                 </a>
@@ -372,7 +429,7 @@ export function PlateViewer() {
                   captures
                     .filter((c) => c.material === id)
                     .map((c, i) => {
-                      const reading = plateResponse(id, marker, c.gap)
+                      const reading = plateResponse(id, marker, c.gap, overlap)
                       return (
                         <tr key={id + i}>
                           <td>{materials[id].name}</td>

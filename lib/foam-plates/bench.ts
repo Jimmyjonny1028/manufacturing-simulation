@@ -10,13 +10,19 @@ import {
   solid,
 } from "../nanovna-foam/bench-parts"
 import type { MaterialId } from "../nanovna-foam/model"
-import { PLATE_SIDE_MM, SPACING_MM } from "./model"
+import {
+  exampleOverlap,
+  SAMPLE_SIDE_MM,
+  SPACING_MM,
+  type Overlap,
+} from "./model"
 
 export type PlateView = "Layers" | "Assembled" | "Wiring"
 export interface PlateBenchState {
   view: PlateView
   material: MaterialId
   marker: number
+  overlap: Overlap
   trace: number[]
 }
 type Point = [number, number, number]
@@ -67,13 +73,10 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
 
   const drawScreen = addNanoVna(scene, [-80, 0, 17])
   const black = solid(0x263033),
-    brass = solid(0xd7a54d, 0.78, 0.28),
     steel = solid(0xc1cccb, 0.85, 0.28)
   const copper = solid(0xb6683e, 0.72, 0.35)
-  const backing = solid(0xa3b3a6, 0.05, 0.6),
-    spacers = solid(0xd5ae61, 0.05, 0.55)
-  const center = solid(0xbe602f, 0.45, 0.33),
-    shield = solid(0x286b6d, 0.38, 0.38)
+  const backing = solid(0xb4864c, 0, 0.72)
+  const red = solid(0xb6322b)
   const cablePath: Point[] = [
     [-148, 6, 2],
     [-158, 5, -2],
@@ -98,48 +101,63 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
   )
   cable.castShadow = true
   scene.add(cable)
-  cylinder(scene, [3, 6, 5], 3, 7, black)
-  cylinder(scene, [9, 6, 5], 4.5, 7, brass, 6)
-  cylinder(scene, [15, 6, 5], 3.4, 7, brass)
-  box(scene, [22, 2, 5], [16, 1.8, 16], solid(0x254d43), 0.6)
-  box(scene, [21, 5.7, 5], [7, 6.7, 8], steel, 0.65)
-  for (const [z, tab] of [
-    [0, shield],
-    [10, center],
-  ] as const) {
-    box(scene, [31, 6.4, z], [12, 11, 9.8], solid(0x327879), 0.7)
-    box(scene, [37.04, 6, z], [0.3, 4.5, 6], black)
-    const screw = cylinder(scene, [31, 12, z], 2.7, 0.7, steel, 24)
-    screw.rotation.z = 0
-    box(scene, [31, 12.4, z], [3.7, 0.12, 0.55], black)
-    box(scene, [35.7, 12, z], [1.8, 0.3, 6], tab)
-  }
-
-  const cx = 86
-  const half = PLATE_SIDE_MM / 2
-  const floor = 3.2
-  const foil = 0.12
-  const lid = new THREE.Group(),
+  cylinder(scene, [5, 6, 5], 2.6, 9, black)
+  const left = 48
+  const floor = 6
+  const clad = 0.15 // Slightly exaggerated so the inward copper is visible.
+  const substrate = 1.6
+  const lip = 12
+  const lower = new THREE.Group(),
+    lid = new THREE.Group(),
     middle = new THREE.Group()
-  scene.add(lid, middle)
-  box(scene, [cx, floor - foil - 1.25, 0], [91, 2.5, 91], backing, 0.75)
-  box(
+  scene.add(lower, lid, middle)
+  function board(parent: THREE.Group, outward: number) {
+    const layers = new THREE.Group()
+    parent.add(layers)
+    box(layers, [0, (outward * clad) / 2, 0], [1, clad, 1], copper)
+    box(
+      layers,
+      [0, outward * (clad + substrate / 2), 0],
+      [1, substrate, 1],
+      backing,
+    )
+    return layers
+  }
+  const bottomBoard = board(lower, -1)
+  const topBoard = board(lid, 1)
+  const restHeight = floor - substrate - clad
+  const rest = box(
     scene,
-    [cx, floor - foil / 2, 0],
-    [PLATE_SIDE_MM, foil, PLATE_SIDE_MM],
-    copper,
+    [0, restHeight / 2, 0],
+    [1, restHeight, 1],
+    solid(0x8b9389),
   )
-  box(lid, [cx, foil / 2, 0], [PLATE_SIDE_MM, foil, PLATE_SIDE_MM], copper)
-  // A clear plastic upper support exposes the foil through its back.
-  const clear = new THREE.MeshPhysicalMaterial({
-    color: 0xfff5dd,
-    roughness: 0.24,
-    transparent: true,
-    opacity: 0.24,
-    depthWrite: false,
-  })
-  const topBacking = box(lid, [cx, foil + 1.25, 0], [91, 2.5, 91], clear, 0.75)
-  topBacking.castShadow = false
+  // Each clip grips one offset board at its exposed lip.
+  function clip(parent: THREE.Group, color: THREE.Material) {
+    const group = new THREE.Group()
+    parent.add(group)
+    box(group, [-9, 0, 0], [15, 5.4, 5.6], color, 1.8)
+    for (const sign of [-1, 1]) {
+      const jaw = box(group, [0, sign * 1.4, 0], [10, 1.1, 3], steel, 0.25)
+      jaw.rotation.z = -sign * 0.08
+    }
+    return group
+  }
+  const upperClip = clip(lid, red)
+  const lowerClip = clip(lower, black)
+  const upperWire = new THREE.Mesh(new THREE.BufferGeometry(), red)
+  const lowerWire = new THREE.Mesh(new THREE.BufferGeometry(), black)
+  scene.add(upperWire, lowerWire)
+  function routeWire(wire: THREE.Mesh, endY: number, endZ: number) {
+    const path = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(8, 6, 5),
+      new THREE.Vector3(13, 5, endZ * 0.4),
+      new THREE.Vector3(22, Math.max(4, endY * 0.45), endZ * 0.9),
+      new THREE.Vector3(left - 15, endY, endZ),
+    ])
+    wire.geometry.dispose()
+    wire.geometry = new THREE.TubeGeometry(path, 24, 1.05, 8, false)
+  }
   const foams = {
     plain: foamMaterial(0xd8c89e),
     graphiteA: foamMaterial(0x59605b),
@@ -147,70 +165,20 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
   }
   const foam = box(
     middle,
-    [cx, SPACING_MM / 2, 0],
-    [PLATE_SIDE_MM, SPACING_MM, PLATE_SIDE_MM],
+    [0, SPACING_MM / 2, 0],
+    [1, SPACING_MM, 1],
     foams.plain,
   )
   // Box UVs run from 0 to 1, unlike the coaxial fixture's extruded annulus.
   for (const mat of Object.values(foams)) mat.map!.repeat.set(2, 2)
-  for (const x of [-42, 42])
-    for (const z of [-42, 42])
-      box(
-        scene,
-        [cx + x, floor + SPACING_MM / 2, z],
-        [4.2, SPACING_MM + 2 * foil, 4.2],
-        spacers,
-        0.25,
-      )
-
-  // Short folded foil tabs are insulated from each other. Their colors trace
-  // the center and shield connections on the wiring view.
-  function tab(
-    parent: THREE.Object3D,
-    points: [number, number][],
-    z: number,
-    material: THREE.Material,
-  ) {
-    const path = new THREE.Shape()
-    points.forEach(([x, y], i) => (i ? path.lineTo(x, y) : path.moveTo(x, y)))
-    for (const [x, y] of points.slice().reverse()) path.lineTo(x, y - 0.2)
-    path.closePath()
-    const mesh = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(path, { depth: 3.4, bevelEnabled: false }),
-      material,
-    )
-    mesh.position.z = z - 1.7
-    parent.add(mesh)
-  }
-  tab(
-    scene,
-    [
-      [36, 6],
-      [38, 6],
-      [40, floor],
-      [cx - half + 0.5, floor],
-    ],
-    0,
-    shield,
-  )
-  tab(
-    lid,
-    [
-      [36, 6 - floor - SPACING_MM],
-      [39, 6 - floor - SPACING_MM],
-      [42, 0],
-      [cx - half + 0.5, 0],
-    ],
-    10,
-    center,
-  )
-
   const anchors = [
     new THREE.Vector3(),
     new THREE.Vector3(),
     new THREE.Vector3(),
   ]
   let view: PlateView = "Layers"
+  let overlap = exampleOverlap
+  let initialized = false
   function render() {
     renderer.render(scene, camera)
     anchors.forEach((a, i) => {
@@ -230,7 +198,12 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
     if (!w || !h) return
     const aspect = w / h
     const wiring = view === "Wiring"
-    const width = Math.max(wiring ? 128 : 315, (wiring ? 72 : 141) * aspect)
+    const extra = Math.max(0, overlap.width - SAMPLE_SIDE_MM)
+    const depth = Math.max(0, overlap.length - SAMPLE_SIDE_MM)
+    const width = Math.max(
+      wiring ? 128 + depth : 315 + extra + depth * 0.35,
+      (wiring ? 94 + depth : 141 + depth * 0.8) * aspect,
+    )
     camera.left = -width / 2
     camera.right = width / 2
     camera.top = width / aspect / 2
@@ -242,7 +215,7 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
   function reset() {
     const wiring = view === "Wiring"
     controls.target.set(
-      wiring ? 46 : -9,
+      wiring ? left - 10 : -9 + Math.max(0, overlap.width - SAMPLE_SIDE_MM) / 2,
       wiring ? 4 : view === "Layers" ? 29 : 4,
       wiring ? 4 : 0,
     )
@@ -258,24 +231,55 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
     resize()
   }
   function update(state: PlateBenchState) {
-    const reframe = view !== state.view
+    const reframe =
+      !initialized || view !== state.view || overlap !== state.overlap
     view = state.view
+    overlap = state.overlap
     const exploded = view === "Layers"
-    lid.position.y = floor + SPACING_MM + (exploded ? 62 : 0)
-    middle.position.y = floor + (exploded ? 29 : 0)
+    const { width, length } = overlap
+    const cx = left + width / 2
+    const clipZ = (length + lip) / 2
+    if (reframe) {
+      initialized = true
+      for (const [plate, direction] of [
+        [bottomBoard, 1],
+        [topBoard, -1],
+      ] as const) {
+        plate.position.set(cx, 0, (direction * lip) / 2)
+        plate.scale.set(width, 1, length + lip)
+      }
+      rest.position.x = cx
+      rest.scale.set(width * 0.8, 1, length * 0.8)
+      lower.position.y = floor
+      lid.position.y = floor + SPACING_MM + (exploded ? 62 : 0)
+      middle.position.set(cx, floor + (exploded ? 29 : 0), 0)
+      foam.scale.set(
+        Math.min(width, SAMPLE_SIDE_MM),
+        1,
+        Math.min(length, SAMPLE_SIDE_MM),
+      )
+      upperClip.position.set(left, (substrate + clad) / 2, -clipZ)
+      lowerClip.position.set(left, -(substrate + clad) / 2, clipZ)
+      routeWire(upperWire, lid.position.y + upperClip.position.y, -clipZ)
+      routeWire(lowerWire, floor + lowerClip.position.y, clipZ)
+    }
     foam.material = foams[state.material]
     if (view === "Wiring") {
-      anchors[0].set(40, 6.1, 10)
-      anchors[1].set(40, 3.8, 0)
-      anchors[2].set(12, 9, 5)
+      anchors[0].set(left, lid.position.y + 2, -clipZ)
+      anchors[1].set(left, floor + 1, clipZ)
+      anchors[2].set(7, 8, 5)
     } else if (exploded) {
-      anchors[0].set(cx + half - 5, lid.position.y + 1, half - 5)
-      anchors[1].set(cx + half - 5, middle.position.y + SPACING_MM, half - 5)
-      anchors[2].set(cx + half - 5, floor, half - 5)
+      anchors[0].set(cx + width * 0.4, lid.position.y + 1, length * 0.4)
+      anchors[1].set(
+        cx + foam.scale.x * 0.4,
+        middle.position.y + SPACING_MM,
+        foam.scale.z * 0.4,
+      )
+      anchors[2].set(cx + width * 0.4, floor, clipZ)
     } else {
       anchors[0].set(-139, 8, 2)
-      anchors[1].set(31, 13, 10)
-      anchors[2].set(cx + half - 5, lid.position.y + 2, half - 5)
+      anchors[1].set(left - 8, floor + 2, clipZ)
+      anchors[2].set(cx + width * 0.4, lid.position.y + 2, length * 0.4)
     }
     drawScreen(state)
     if (reframe) reset()

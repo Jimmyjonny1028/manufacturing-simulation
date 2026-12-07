@@ -200,9 +200,10 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
     const wiring = view === "Wiring"
     const extra = Math.max(0, overlap.width - SAMPLE_SIDE_MM)
     const depth = Math.max(0, overlap.length - SAMPLE_SIDE_MM)
+    const sceneHeight = view === "Layers" ? 168 : 141
     const width = Math.max(
       wiring ? 128 + depth : 315 + extra + depth * 0.35,
-      (wiring ? 94 + depth : 141 + depth * 0.8) * aspect,
+      (wiring ? 105 + depth : sceneHeight + depth * 0.8) * aspect,
     )
     camera.left = -width / 2
     camera.right = width / 2
@@ -216,7 +217,7 @@ export function createPlateBench(host: HTMLDivElement, pins: HTMLElement[]) {
     const wiring = view === "Wiring"
     controls.target.set(
       wiring ? left - 10 : -9 + Math.max(0, overlap.width - SAMPLE_SIDE_MM) / 2,
-      wiring ? 4 : view === "Layers" ? 29 : 4,
+      wiring ? 4 : view === "Layers" ? 35 : 4,
       wiring ? 4 : 0,
     )
     camera.position
